@@ -1,0 +1,49 @@
+name: Mantenimiento del host de produccion
+
+# Operaciones puntuales sobre DESKTOP-3RD2JRI (WSL2) que no son despliegue de Odoo 20. Solo manual: produccion no se toca a mano (G7).
+#  - odoo18=stop: respalda y apaga el Odoo 18 legado (/srv/chefalitas); el tunel queda vivo. odoo18=start lo revierte.
+#  - cloudflared: actualiza el conector del tunel con vuelta atras automatica.
+on:
+  workflow_dispatch:
+    inputs:
+      odoo18:
+        description: "Odoo 18 legado"
+        type: choice
+        options: [none, stop, start]
+        default: none
+      cloudflared:
+        description: "Actualizar cloudflared"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-prod-odoo20
+  cancel-in-progress: false
+
+jobs:
+  maintenance:
+    runs-on: [self-hosted, chefalitas-prod]
+    environment:
+      name: production
+      url: https://chefalitas.com.do
+    steps:
+      - uses: actions/checkout@v4
+      - name: Estado inicial
+        run: |
+          free -h; df -h / | tail -1; head -1 /proc/pressure/io
+          docker ps --format '{{.Names}}\t{{.Status}}'
+      - name: Odoo 18 legado (${{ inputs.odoo18 }})
+        if: inputs.odoo18 != 'none'
+        run: bash scripts/host/odoo18-legacy.sh "${{ inputs.odoo18 }}"
+      - name: Actualizar cloudflared
+        if: inputs.cloudflared
+        run: bash scripts/host/cloudflared-upgrade.sh
+      - name: Estado final
+        if: always()
+        run: |
+          free -h
+          docker ps -a --format '{{.Names}}\t{{.Status}}' | grep chefalitas
+          curl -s -o /dev/null -w 'Odoo 20 -> HTTP %{http_code} en %{time_total}s\n' -m 30 http://127.0.0.1:18080/web/login || true

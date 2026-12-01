@@ -1,5 +1,7 @@
 # Chefalitas SRL en produccion: Odoo 20 + PostgreSQL 16 + nginx. Secretos en .env (no se versiona): scripts/odoo20/init-env.sh.
 # nginx deja pasar /websocket al puerto 8072 de Odoo; el tunel de Cloudflare apunta a 127.0.0.1:${HTTP_PORT}.
+# La clave de PostgreSQL llega como secret (archivo /run/secrets/db_password): no aparece en el comando ni en el entorno
+# que muestra `docker inspect`.
 name: chefalitas-odoo20
 
 services:
@@ -9,7 +11,8 @@ services:
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: odoo
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD en .env}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
     volumes: [db:/var/lib/postgresql/data]
     command: >
       postgres -c shared_buffers=512MB -c effective_cache_size=1536MB -c work_mem=32MB
@@ -27,14 +30,17 @@ services:
     restart: unless-stopped
     depends_on:
       db: {condition: service_healthy}
-    # tras un reinicio dockerd arranca todo a la vez: se espera a PostgreSQL hasta 10 minutos
-    entrypoint: ["sh", "-c", "wait-for-psql.py --db_host db --db_port 5432 --db_user odoo --db_password \"$$PASSWORD\" --timeout=600 && exec /entrypoint.sh \"$$@\"", "--"]
+    # tras un reinicio dockerd arranca todo a la vez: se espera a PostgreSQL hasta 10 minutos.
+    # /entrypoint.sh (imagen oficial) lee PASSWORD_FILE y pasa db_host/db_user/db_password a Odoo.
+    entrypoint: ["sh", "-c", "PASSWORD=\"$$(cat \"$$PASSWORD_FILE\")\" && wait-for-psql.py --db_host db --db_port 5432 --db_user odoo --db_password \"$$PASSWORD\" --timeout=600 && exec /entrypoint.sh \"$$@\"", "--"]
     environment:
       HOST: db
       USER: odoo
-      PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD en .env}
+      PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    # 2 workers: el host (WSL2) tiene 3.8 GB de RAM; con 3 workers de hasta 1.25 GB cada uno se quedaba sin memoria.
     command: ["odoo", "--http-interface=0.0.0.0", "-d", "chefalitas", "--db-filter=^chefalitas$$", "--proxy-mode",
-      "--db_host=db", "--db_user=odoo", "--db_password=${POSTGRES_PASSWORD}", "--workers=3", "--max-cron-threads=1",
+      "--workers=2", "--max-cron-threads=1",
       "--limit-memory-soft=1073741824", "--limit-memory-hard=1342177280", "--limit-request=8192", "--no-database-list"]
     volumes:
       - ./addons:/mnt/extra-addons:ro
@@ -48,6 +54,10 @@ services:
     volumes: ["./nginx/odoo20.conf:/etc/nginx/conf.d/default.conf:ro"]
     ports: ["127.0.0.1:${HTTP_PORT:-18080}:80"]
     mem_limit: 128m
+
+secrets:
+  db_password:
+    environment: POSTGRES_PASSWORD
 
 volumes:
   db:
