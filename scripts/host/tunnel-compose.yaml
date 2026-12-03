@@ -1,0 +1,14 @@
+# /srv/chefalitas/compose.yaml en produccion (lo instala scripts/host/odoo18-purge.sh purge).
+# Solo el tunel de Cloudflare que publica Odoo 20 (chefalitas-odoo20 en 127.0.0.1:18080); boot.sh lo levanta al
+# arrancar WSL. El Odoo 18 que vivia en este directorio se elimino en diciembre de 2026.
+name: chefalitas
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: chefalitas-cloudflared-prod
+    restart: always
+    network_mode: host
+    command: [tunnel, --config, /etc/cloudflared/config.yml, --no-autoupdate, --protocol, http2, run]
+    volumes:
+      - ./config.yml:/etc/cloudflared/config.yml:ro
+      - ./36e3796f-53c5-4046-9252-09ac17d395ac.json:/etc/cloudflared/36e3796f-53c5-4046-9252-09ac17d395ac.json:ro

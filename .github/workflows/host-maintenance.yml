@@ -1,7 +1,10 @@
 name: Mantenimiento del host de produccion
 
 # Operaciones puntuales sobre DESKTOP-3RD2JRI (WSL2) que no son despliegue de Odoo 20. Solo manual: produccion no se toca a mano (G7).
-#  - odoo18=stop: respalda y apaga el Odoo 18 legado (/srv/chefalitas); el tunel queda vivo. odoo18=start lo revierte.
+#  - odoo18=export: empaqueta todo el Odoo 18 legado (datos en frio + metadatos) con su sha256 para descargarlo.
+#  - odoo18=purge:  con el sha256 del paquete ya descargado y verificado, elimina el Odoo 18 del servidor
+#                   (contenedores, volumenes, red, imagenes, cache de build, archivos y el paquete). Sin vuelta atras
+#                   en el servidor: la unica copia queda fuera.
 #  - cloudflared: actualiza el conector del tunel con vuelta atras automatica.
 on:
   workflow_dispatch:
@@ -9,8 +12,12 @@ on:
       odoo18:
         description: "Odoo 18 legado"
         type: choice
-        options: [none, stop, start]
+        options: [none, export, purge]
         default: none
+      purge_sha256:
+        description: "sha256 del paquete descargado (obligatorio para purge)"
+        type: string
+        default: ""
       cloudflared:
         description: "Actualizar cloudflared"
         type: boolean
@@ -34,16 +41,24 @@ jobs:
       - name: Estado inicial
         run: |
           free -h; df -h / | tail -1; head -1 /proc/pressure/io
-          docker ps --format '{{.Names}}\t{{.Status}}'
+          docker ps -a --format '{{.Names}}\t{{.Status}}'
+          docker system df
       - name: Odoo 18 legado (${{ inputs.odoo18 }})
         if: inputs.odoo18 != 'none'
-        run: bash scripts/host/odoo18-legacy.sh "${{ inputs.odoo18 }}"
+        env:
+          ACTION: ${{ inputs.odoo18 }}
+          PURGE_SHA256: ${{ inputs.purge_sha256 }}
+        run: |
+          if [ "$ACTION" = purge ]; then bash scripts/host/odoo18-purge.sh purge "$PURGE_SHA256"
+          else bash scripts/host/odoo18-purge.sh "$ACTION"; fi
       - name: Actualizar cloudflared
         if: inputs.cloudflared
         run: bash scripts/host/cloudflared-upgrade.sh
       - name: Estado final
         if: always()
         run: |
-          free -h
-          docker ps -a --format '{{.Names}}\t{{.Status}}' | grep chefalitas
+          free -h; df -h / | tail -1
+          docker ps -a --format '{{.Names}}\t{{.Status}}'
+          docker volume ls; docker images; docker system df
+          ls -la /srv/chefalitas
           curl -s -o /dev/null -w 'Odoo 20 -> HTTP %{http_code} en %{time_total}s\n' -m 30 http://127.0.0.1:18080/web/login || true

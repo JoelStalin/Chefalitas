@@ -10,6 +10,8 @@ on:
       - '.github/workflows/deploy-prod-odoo20.yml'
       - '.github/workflows/recover-getupsoft-odoo-schema.yml'
       - 'docs/operations/getupsoft-odoo-schema-recovery.md'
+      - '.github/workflows/host-maintenance.yml'
+      - 'scripts/host/**'
   workflow_dispatch:
 
 permissions:
