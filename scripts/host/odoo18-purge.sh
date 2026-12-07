@@ -38,7 +38,7 @@ tunnel_running() { docker inspect -f '{{.State.Running}}' "$TUNNEL" 2>/dev/null 
 # volumenes anonimos montados por chefalitas-db-prod (y huerfanos creados por el stack viejo)
 legacy_volumes() {
   if docker inspect chefalitas-db-prod >/dev/null 2>&1; then
-    docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{"\n"}}{{end}}{{end}}' chefalitas-db-prod
+    docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{"\n"}}{{end}}{{end}}' chefalitas-db-prod | grep -E '^[0-9a-f]{64}$' || true
   fi
   # huerfanos: anonimos (64 hex) sin ningun contenedor
   for v in $(docker volume ls -q --filter dangling=true); do
@@ -72,7 +72,7 @@ do_export() {
 
   paths+=(srv/chefalitas)
   sudo test -d "$STAGE_DIR" && paths+=(srv/chefalitas-migration-stage)
-  mapfile -t vols < <(legacy_volumes | sort -u)
+  mapfile -t vols < <(legacy_volumes | grep -v '^$' | sort -u)
   for v in "${vols[@]}"; do
     sudo test -d "/var/lib/docker/volumes/$v" && paths+=("var/lib/docker/volumes/$v")
   done
@@ -138,7 +138,7 @@ do_purge() {
 
   # 2) contenedores, volumenes y red del legado
   local vols=()
-  mapfile -t vols < <(legacy_volumes | sort -u)
+  mapfile -t vols < <(legacy_volumes | grep -v '^$' | sort -u)
   for c in "${CONTAINERS[@]}"; do
     docker inspect "$c" >/dev/null 2>&1 && docker rm -f "$c" >/dev/null && log "contenedor borrado: $c"
   done
